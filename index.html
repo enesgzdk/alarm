@@ -76,9 +76,15 @@
         ⚠️ Alarma 10 dakikadan az kaldığı veya alarm çaldığı için değişiklik kilitlendi.
       </p>
 
-      <button id="btnSaveAlarm" type="button" onclick="saveAlarmTime()" class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] transition font-semibold rounded-xl text-sm shadow-md shadow-indigo-950/40 disabled:opacity-50 disabled:bg-gray-700 disabled:cursor-not-allowed disabled:pointer-events-none">
-        Alarm Saatini Kur / Güncelle
-      </button>
+      <div class="space-y-2.5">
+        <button id="btnSaveAlarm" type="button" onclick="saveAlarmTime()" class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] transition font-semibold rounded-xl text-sm shadow-md shadow-indigo-950/40 disabled:opacity-50 disabled:bg-gray-700 disabled:cursor-not-allowed disabled:pointer-events-none">
+          Alarm Saatini Kur / Güncelle
+        </button>
+
+        <button id="btnDisableAlarm" type="button" onclick="disableAlarm()" class="hidden w-full py-2.5 bg-gray-800/90 hover:bg-rose-950/60 hover:text-rose-300 hover:border-rose-800/50 border border-gray-700/80 active:scale-[0.98] transition font-semibold rounded-xl text-xs text-gray-300 disabled:opacity-40 disabled:cursor-not-allowed">
+          🔕 Kurulu Alarmı İptal Et / Kapat
+        </button>
+      </div>
     </div>
 
     <!-- Biyometrik Cihaz Tanımlama -->
@@ -108,7 +114,7 @@
     let activeAlarmMinute = null;
     let isAlarmActive = false;
     let isCurrentlyRinging = false;
-    let lastUpdatedAtMs = null;
+    let deviceLastSeenMs = null;
 
     // Kullanıcının saat seçerken polling tarafından ezilmesini önleyen bayrak
     let isUserEditingTime = false;
@@ -142,18 +148,18 @@
       return `${Math.floor(hours / 24)} gün önce`;
     }
 
-    // Cihazın çevrimiçi/çevrimdışı durumunu her saniye canlı günceller
+    // Sadece ESP8266'nın güncellediği device_last_seen zamanını takip eder
     function updateDeviceHealthUI() {
-      if (!lastUpdatedAtMs) return;
+      if (!deviceLastSeenMs) return;
 
-      const diffSec = Math.max(0, (Date.now() - lastUpdatedAtMs) / 1000);
+      const diffSec = Math.max(0, (Date.now() - deviceLastSeenMs) / 1000);
       const pill = document.getElementById('deviceStatusPill');
       const dot = document.getElementById('deviceStatusDot');
       const text = document.getElementById('deviceStatusText');
       const lastSeen = document.getElementById('lastSeenText');
       const offlineBanner = document.getElementById('offlineBanner');
 
-      const d = new Date(lastUpdatedAtMs);
+      const d = new Date(deviceLastSeenMs);
       const timeStr = d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       lastSeen.innerText = `Son: ${timeStr} (${formatRelativeTime(diffSec)})`;
 
@@ -220,12 +226,14 @@
     function evaluateLockState() {
       const timeInput = document.getElementById('timePicker');
       const saveBtn = document.getElementById('btnSaveAlarm');
+      const disableBtn = document.getElementById('btnDisableAlarm');
       const lockWarning = document.getElementById('lockWarningText');
 
       if (isCurrentlyRinging) {
         timeInput.disabled = true;
         saveBtn.disabled = true;
         saveBtn.innerText = "🚨 Şu An Çalıyor (Önce NFC Okutun)";
+        disableBtn.classList.add('hidden');
         lockWarning.classList.remove('hidden');
         setEditingMode(false);
         return;
@@ -234,6 +242,7 @@
       if (activeAlarmHour === null || !isAlarmActive) {
         timeInput.disabled = false;
         saveBtn.disabled = false;
+        disableBtn.classList.add('hidden');
         if (!isUserEditingTime) {
           saveBtn.innerText = "Alarm Saatini Kur / Güncelle";
         }
@@ -247,11 +256,14 @@
         timeInput.disabled = true;
         saveBtn.disabled = true;
         saveBtn.innerText = "🔒 Alarma 10 Dk'dan Az Kaldı (Kilitli)";
+        disableBtn.classList.add('hidden');
         lockWarning.classList.remove('hidden');
         setEditingMode(false);
       } else {
         timeInput.disabled = false;
         saveBtn.disabled = false;
+        disableBtn.classList.remove('hidden');
+        disableBtn.disabled = false;
         if (!isUserEditingTime) {
           saveBtn.innerText = "Alarm Saatini Kur / Güncelle";
         }
@@ -318,8 +330,9 @@
         isAlarmActive = data.alarm_enabled;
         isCurrentlyRinging = data.is_ringing;
 
-        if (data.updated_at) {
-          lastUpdatedAtMs = new Date(data.updated_at).getTime();
+        const seenTimestamp = data.device_last_seen || data.updated_at;
+        if (seenTimestamp) {
+          deviceLastSeenMs = new Date(seenTimestamp).getTime();
           updateDeviceHealthUI();
         }
 
@@ -330,7 +343,6 @@
         document.getElementById('dbCurrentAlarmText').innerText = `Kayıtlı saat: ${formattedDbTime}`;
         
         const timeInput = document.getElementById('timePicker');
-        // Kullanıcı saat seçmeye başladıysa, Kaydet'e veya Vazgeç'e basana kadar input'a dokunma!
         if (!isUserEditingTime) {
           timeInput.value = formattedDbTime;
         }
@@ -394,10 +406,43 @@
       }
     }
 
+    async function disableAlarm() {
+      if (isCurrentlyRinging) {
+        showToast("Alarm çalarken kapatılamaz, önce NFC okutun!", "error");
+        return;
+      }
+
+      if (isAlarmActive && activeAlarmHour !== null) {
+        const remaining = getMinutesUntilAlarm(activeAlarmHour, activeAlarmMinute);
+        if (remaining <= 10 && remaining >= 0) {
+          showToast("Alarma 10 dakikadan az kaldığı için iptal edilemez!", "error");
+          evaluateLockState();
+          return;
+        }
+      }
+
+      const disableBtn = document.getElementById('btnDisableAlarm');
+      disableBtn.disabled = true;
+      disableBtn.innerText = "Kapatılıyor...";
+
+      const { error } = await supabaseClient.from('alarm_state').update({
+        alarm_enabled: false
+      }).eq('id', 1);
+
+      if (!error) {
+        setEditingMode(false);
+        showToast("Alarm kapatıldı.");
+        await loadState();
+      } else {
+        disableBtn.disabled = false;
+        disableBtn.innerText = "🔕 Kurulu Alarmı İptal Et / Kapat";
+        showToast("Hata: " + error.message, "error");
+      }
+    }
+
     window.addEventListener('DOMContentLoaded', () => {
       const timeInput = document.getElementById('timePicker');
 
-      // Kullanıcı saat seçiciye dokunduğu veya değer değiştirdiği anda kilitle
       ['focus', 'input', 'change'].forEach(evt => {
         timeInput.addEventListener(evt, () => {
           if (!timeInput.disabled) {
