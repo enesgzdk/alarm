@@ -19,16 +19,28 @@
 
   <div class="w-full max-w-md bg-[#161f30] border border-gray-800 rounded-3xl p-6 shadow-2xl space-y-6">
     
-    <!-- Başlık & Sistem Güç Durumu -->
-    <div class="flex justify-between items-center pb-4 border-b border-gray-800">
+    <!-- Başlık & Dinamik Cihaz Bağlantı Durumu -->
+    <div class="flex justify-between items-start pb-4 border-b border-gray-800 gap-2">
       <div>
         <h1 class="text-lg font-bold text-white">WakeUp System</h1>
         <p class="text-xs text-gray-400">Enes Komodin İstasyonu</p>
       </div>
       
-      <div class="flex items-center space-x-2 bg-gray-900/60 px-3 py-1.5 rounded-full border border-gray-700">
-        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span class="text-xs font-semibold text-emerald-400">🔌 5V Priz Aktif</span>
+      <div class="flex flex-col items-end space-y-1">
+        <div id="deviceStatusPill" class="flex items-center space-x-2 bg-gray-900/80 px-3 py-1.5 rounded-full border border-gray-700 transition-colors">
+          <span id="deviceStatusDot" class="w-2 h-2 rounded-full bg-gray-400"></span>
+          <span id="deviceStatusText" class="text-xs font-semibold text-gray-300">Kontrol ediliyor...</span>
+        </div>
+        <span id="lastSeenText" class="text-[11px] text-gray-500 font-mono pr-1">Son sinyal: --:--:--</span>
+      </div>
+    </div>
+
+    <!-- Cihaz Çevrimdışı Uyarısı -->
+    <div id="offlineBanner" class="hidden bg-amber-950/50 border border-amber-500/40 rounded-2xl p-3.5 flex items-start space-x-3">
+      <span class="text-lg leading-none">⚠️</span>
+      <div class="text-xs text-amber-200/90 space-y-0.5">
+        <p class="font-bold text-amber-300">Komodin İstasyonu Çevrimdışı Görünüyor</p>
+        <p>Cihaz 1 dakikadan uzun süredir sinyal göndermedi. Fişini ve Wi-Fi bağlantısını kontrol et; cihaz internete bağlandığında kurduğun alarm otomatik senkronize olur.</p>
       </div>
     </div>
 
@@ -42,12 +54,21 @@
     <!-- Alarm Saati Kurulumu -->
     <div class="bg-gray-900/40 border border-gray-800 rounded-2xl p-5 space-y-4">
       <div class="flex justify-between items-center">
-        <span class="text-sm font-medium text-gray-300">Alarm Durumu</span>
+        <div class="space-y-0.5">
+          <span class="text-sm font-medium text-gray-300 block">Alarm Durumu</span>
+          <span id="dbCurrentAlarmText" class="text-[11px] text-gray-500 font-mono">Kayıtlı saat: --:--</span>
+        </div>
         <span id="alarmStatusBadge" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-gray-800 text-gray-400">Yükleniyor...</span>
       </div>
 
-      <div class="flex justify-center py-1">
+      <div class="flex flex-col items-center py-1 space-y-2">
         <input type="time" id="timePicker" class="bg-gray-800/80 border border-gray-700 text-center text-4xl font-mono font-bold text-white rounded-2xl px-6 py-3 tracking-widest focus:outline-none focus:border-indigo-500 shadow-inner transition disabled:opacity-40 disabled:cursor-not-allowed">
+        
+        <!-- Kullanıcı yeni saat seçtiğinde çıkan bilgi şeridi -->
+        <div id="unsavedIndicator" class="hidden flex items-center space-x-2 text-xs text-indigo-300 bg-indigo-950/60 border border-indigo-500/30 px-3 py-1 rounded-full">
+          <span>Kaydedilmemiş saat seçildi</span>
+          <button type="button" onclick="discardTimeEdit()" class="underline text-gray-400 hover:text-white ml-1">Vazgeç</button>
+        </div>
       </div>
 
       <!-- Kalan Süre / Kilit Durumu Notu -->
@@ -87,7 +108,10 @@
     let activeAlarmMinute = null;
     let isAlarmActive = false;
     let isCurrentlyRinging = false;
-    let isInitialLoadDone = false;
+    let lastUpdatedAtMs = null;
+
+    // Kullanıcının saat seçerken polling tarafından ezilmesini önleyen bayrak
+    let isUserEditingTime = false;
 
     function showToast(message, type = 'success') {
       const container = document.getElementById('toastContainer');
@@ -108,6 +132,52 @@
       return btoa(String.fromCharCode(...new Uint8Array(buffer)));
     }
 
+    function formatRelativeTime(diffSec) {
+      if (diffSec < 5) return "Az önce";
+      if (diffSec < 60) return `${Math.floor(diffSec)} sn önce`;
+      const mins = Math.floor(diffSec / 60);
+      if (mins < 60) return `${mins} dk önce`;
+      const hours = Math.floor(mins / 60);
+      if (hours < 24) return `${hours} sa ${mins % 60} dk önce`;
+      return `${Math.floor(hours / 24)} gün önce`;
+    }
+
+    // Cihazın çevrimiçi/çevrimdışı durumunu her saniye canlı günceller
+    function updateDeviceHealthUI() {
+      if (!lastUpdatedAtMs) return;
+
+      const diffSec = Math.max(0, (Date.now() - lastUpdatedAtMs) / 1000);
+      const pill = document.getElementById('deviceStatusPill');
+      const dot = document.getElementById('deviceStatusDot');
+      const text = document.getElementById('deviceStatusText');
+      const lastSeen = document.getElementById('lastSeenText');
+      const offlineBanner = document.getElementById('offlineBanner');
+
+      const d = new Date(lastUpdatedAtMs);
+      const timeStr = d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      lastSeen.innerText = `Son: ${timeStr} (${formatRelativeTime(diffSec)})`;
+
+      if (diffSec <= 45) {
+        pill.className = "flex items-center space-x-2 bg-emerald-950/60 px-3 py-1.5 rounded-full border border-emerald-500/40 transition-colors";
+        dot.className = "w-2 h-2 rounded-full bg-emerald-400 animate-pulse";
+        text.className = "text-xs font-semibold text-emerald-400";
+        text.innerText = "İstasyon Çevrimiçi";
+        offlineBanner.classList.add('hidden');
+      } else if (diffSec <= 90) {
+        pill.className = "flex items-center space-x-2 bg-amber-950/60 px-3 py-1.5 rounded-full border border-amber-500/40 transition-colors";
+        dot.className = "w-2 h-2 rounded-full bg-amber-400 animate-ping";
+        text.className = "text-xs font-semibold text-amber-300";
+        text.innerText = "Sinyal Gecikmeli";
+        offlineBanner.classList.add('hidden');
+      } else {
+        pill.className = "flex items-center space-x-2 bg-rose-950/70 px-3 py-1.5 rounded-full border border-rose-500/50 transition-colors";
+        dot.className = "w-2 h-2 rounded-full bg-rose-500";
+        text.className = "text-xs font-semibold text-rose-400";
+        text.innerText = "İstasyon Çevrimdışı";
+        offlineBanner.classList.remove('hidden');
+      }
+    }
+
     function getMinutesUntilAlarm(targetHour, targetMinute) {
       const now = new Date();
       const currentMinutes = now.getHours() * 60 + now.getMinutes();
@@ -119,24 +189,54 @@
       return targetMinutes - currentMinutes;
     }
 
+    function setEditingMode(editing) {
+      isUserEditingTime = editing;
+      const indicator = document.getElementById('unsavedIndicator');
+      const saveBtn = document.getElementById('btnSaveAlarm');
+      const timeInput = document.getElementById('timePicker');
+
+      if (editing) {
+        indicator.classList.remove('hidden');
+        timeInput.classList.add('border-indigo-500', 'ring-2', 'ring-indigo-500/30');
+        if (!saveBtn.disabled) {
+          saveBtn.innerText = "Seçilen Saati Kaydet ✓";
+        }
+      } else {
+        indicator.classList.add('hidden');
+        timeInput.classList.remove('border-indigo-500', 'ring-2', 'ring-indigo-500/30');
+      }
+    }
+
+    function discardTimeEdit() {
+      setEditingMode(false);
+      if (activeAlarmHour !== null && activeAlarmMinute !== null) {
+        const h = String(activeAlarmHour).padStart(2, '0');
+        const m = String(activeAlarmMinute).padStart(2, '0');
+        document.getElementById('timePicker').value = `${h}:${m}`;
+      }
+      evaluateLockState();
+    }
+
     function evaluateLockState() {
       const timeInput = document.getElementById('timePicker');
       const saveBtn = document.getElementById('btnSaveAlarm');
       const lockWarning = document.getElementById('lockWarningText');
 
-      // Cihaz şu an çalıyorsa (Alarm veya Sonsuz Dürtme) saati değiştirmeyi kilitle
       if (isCurrentlyRinging) {
         timeInput.disabled = true;
         saveBtn.disabled = true;
         saveBtn.innerText = "🚨 Şu An Çalıyor (Önce NFC Okutun)";
         lockWarning.classList.remove('hidden');
+        setEditingMode(false);
         return;
       }
 
       if (activeAlarmHour === null || !isAlarmActive) {
         timeInput.disabled = false;
         saveBtn.disabled = false;
-        saveBtn.innerText = "Alarm Saatini Kur / Güncelle";
+        if (!isUserEditingTime) {
+          saveBtn.innerText = "Alarm Saatini Kur / Güncelle";
+        }
         lockWarning.classList.add('hidden');
         return;
       }
@@ -148,10 +248,13 @@
         saveBtn.disabled = true;
         saveBtn.innerText = "🔒 Alarma 10 Dk'dan Az Kaldı (Kilitli)";
         lockWarning.classList.remove('hidden');
+        setEditingMode(false);
       } else {
         timeInput.disabled = false;
         saveBtn.disabled = false;
-        saveBtn.innerText = "Alarm Saatini Kur / Güncelle";
+        if (!isUserEditingTime) {
+          saveBtn.innerText = "Alarm Saatini Kur / Güncelle";
+        }
         lockWarning.classList.add('hidden');
       }
     }
@@ -215,14 +318,21 @@
         isAlarmActive = data.alarm_enabled;
         isCurrentlyRinging = data.is_ringing;
 
+        if (data.updated_at) {
+          lastUpdatedAtMs = new Date(data.updated_at).getTime();
+          updateDeviceHealthUI();
+        }
+
         const h = String(activeAlarmHour).padStart(2, '0');
         const m = String(activeAlarmMinute).padStart(2, '0');
+        const formattedDbTime = `${h}:${m}`;
+
+        document.getElementById('dbCurrentAlarmText').innerText = `Kayıtlı saat: ${formattedDbTime}`;
         
         const timeInput = document.getElementById('timePicker');
-        // İlk yüklemede veya kullanıcı o an saati düzenlemiyorsa veritabanı saatini yaz
-        if (!isInitialLoadDone || document.activeElement !== timeInput) {
-          timeInput.value = `${h}:${m}`;
-          isInitialLoadDone = true;
+        // Kullanıcı saat seçmeye başladıysa, Kaydet'e veya Vazgeç'e basana kadar input'a dokunma!
+        if (!isUserEditingTime) {
+          timeInput.value = formattedDbTime;
         }
         
         const badge = document.getElementById('alarmStatusBadge');
@@ -262,6 +372,10 @@
       const timeVal = document.getElementById('timePicker').value;
       if (!timeVal) return showToast("Geçerli bir saat seçiniz.", "error");
 
+      const saveBtn = document.getElementById('btnSaveAlarm');
+      saveBtn.disabled = true;
+      saveBtn.innerText = "Kaydediliyor...";
+
       const [h, m] = timeVal.split(':').map(n => parseInt(n, 10));
       const { error } = await supabaseClient.from('alarm_state').update({
         alarm_hour: h,
@@ -270,18 +384,33 @@
       }).eq('id', 1);
 
       if (!error) {
+        setEditingMode(false);
         showToast(`Alarm ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} olarak güncellendi!`);
-        loadState();
+        await loadState();
       } else {
+        saveBtn.disabled = false;
+        saveBtn.innerText = "Seçilen Saati Kaydet ✓";
         showToast("Hata: " + error.message, "error");
       }
     }
 
     window.addEventListener('DOMContentLoaded', () => {
+      const timeInput = document.getElementById('timePicker');
+
+      // Kullanıcı saat seçiciye dokunduğu veya değer değiştirdiği anda kilitle
+      ['focus', 'input', 'change'].forEach(evt => {
+        timeInput.addEventListener(evt, () => {
+          if (!timeInput.disabled) {
+            setEditingMode(true);
+          }
+        });
+      });
+
       checkEnesAuth();
       loadState();
       setInterval(loadState, 4000);
       setInterval(evaluateLockState, 3000);
+      setInterval(updateDeviceHealthUI, 1000);
     });
   </script>
 </body>
