@@ -40,7 +40,8 @@
   <!-- 2. ROOT KONTROL PANELİ -->
   <div id="mainPanel" class="hidden w-full max-w-md bg-[#161f30] border border-gray-800 rounded-3xl p-6 shadow-2xl space-y-6">
     
-    <div class="flex justify-between items-center pb-4 border-b border-gray-800">
+    <!-- Üst Başlık & Canlı Cihaz Durumu -->
+    <div class="flex justify-between items-start pb-4 border-b border-gray-800 gap-2">
       <div>
         <div class="flex items-center space-x-1.5">
           <span class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -49,9 +50,21 @@
         <h1 class="text-lg font-bold tracking-tight text-white mt-0.5">Enes Uyandırma Kontrolü</h1>
       </div>
       
-      <div class="flex items-center space-x-2 bg-gray-900/60 px-3 py-1.5 rounded-full border border-gray-700">
-        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-        <span class="text-xs font-semibold text-emerald-400">🔌 5V Priz Aktif</span>
+      <div class="flex flex-col items-end space-y-1">
+        <div id="deviceStatusPill" class="flex items-center space-x-2 bg-gray-900/80 px-3 py-1.5 rounded-full border border-gray-700 transition-colors">
+          <span id="deviceStatusDot" class="w-2 h-2 rounded-full bg-gray-400"></span>
+          <span id="deviceStatusText" class="text-xs font-semibold text-gray-300">Kontrol ediliyor...</span>
+        </div>
+        <span id="lastSeenText" class="text-[11px] text-gray-500 font-mono pr-1">Son: --:--:--</span>
+      </div>
+    </div>
+
+    <!-- Cihaz Çevrimdışı Uyarısı -->
+    <div id="offlineBanner" class="hidden bg-amber-950/50 border border-amber-500/40 rounded-2xl p-3.5 flex items-start space-x-3">
+      <span class="text-lg leading-none">⚠️</span>
+      <div class="text-xs text-amber-200/90 space-y-0.5">
+        <p class="font-bold text-amber-300">Enes'in Komodin İstasyonu Çevrimdışı</p>
+        <p>Cihaz şu an internete bağlı görünmüyor. Gönderdiğin dürtme veya alarm ayarı cihaz internete bağlandığı anda devreye girer.</p>
       </div>
     </div>
 
@@ -72,7 +85,7 @@
         <h3 class="text-sm font-bold text-rose-300">💥 Enes'i Uyandır (Sonsuz Kaos Dürtmesi)</h3>
         <p class="text-xs text-rose-300/80">3W Flaşör ve Buzzer'ı rastgele ritimle başlatır. Enes kalkıp NFC okutana kadar <b>asla durmaz</b>.</p>
       </div>
-      <button onclick="triggerNudge()" class="w-full py-4 bg-rose-600 hover:bg-rose-500 active:scale-[0.98] transition font-extrabold rounded-xl text-white shadow-lg shadow-rose-900/50 text-base">
+      <button id="btnNudge" onclick="triggerNudge()" class="w-full py-4 bg-rose-600 hover:bg-rose-500 active:scale-[0.98] transition font-extrabold rounded-xl text-white shadow-lg shadow-rose-900/50 text-base">
         ŞİMDİ UYANDIR (SONSUZ ÇAL)
       </button>
     </div>
@@ -80,18 +93,26 @@
     <!-- Alarm Saati Ayarı -->
     <div class="bg-gray-900/40 border border-gray-800 rounded-2xl p-5 space-y-4">
       <div class="flex justify-between items-center">
-        <span class="text-sm font-medium text-gray-300">Sabah Alarmı</span>
+        <div class="space-y-0.5">
+          <span class="text-sm font-medium text-gray-300 block">Sabah Alarmı</span>
+          <span id="dbCurrentAlarmText" class="text-[11px] text-gray-500 font-mono">Kayıtlı saat: --:--</span>
+        </div>
         <label class="relative inline-flex items-center cursor-pointer">
           <input type="checkbox" id="alarmToggle" class="sr-only peer">
           <div class="w-11 h-6 bg-gray-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
         </label>
       </div>
 
-      <div class="flex justify-center py-2">
-        <input type="time" id="timePicker" class="bg-gray-800/80 border border-gray-700 text-center text-4xl font-mono font-bold text-white rounded-2xl px-6 py-3 tracking-widest focus:outline-none focus:border-indigo-500">
+      <div class="flex flex-col items-center py-2 space-y-2">
+        <input type="time" id="timePicker" class="bg-gray-800/80 border border-gray-700 text-center text-4xl font-mono font-bold text-white rounded-2xl px-6 py-3 tracking-widest focus:outline-none focus:border-indigo-500 transition">
+        
+        <div id="unsavedIndicator" class="hidden flex items-center space-x-2 text-xs text-indigo-300 bg-indigo-950/60 border border-indigo-500/30 px-3 py-1 rounded-full">
+          <span>Kaydedilmemiş değişiklik</span>
+          <button type="button" onclick="discardEdits()" class="underline text-gray-400 hover:text-white ml-1">Vazgeç</button>
+        </div>
       </div>
 
-      <button type="button" onclick="saveAlarmSettings()" class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] transition font-semibold rounded-xl text-sm shadow-md">
+      <button id="btnSaveSettings" type="button" onclick="saveAlarmSettings()" class="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] transition font-semibold rounded-xl text-sm shadow-md">
         Alarm Saatini Güncelle
       </button>
     </div>
@@ -111,7 +132,11 @@
     const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl5Z2Rhd2hzZGhmZnJ6c3N4b2duIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM1NDc3NjgsImV4cCI6MjEwOTEyMzc2OH0.cBWYfR_6BzxoI5Vo8kH45vpo-YPu3yRxRIlwv_wsvgA";
     const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-    let isInitialLoadDone = false;
+    let dbHour = null;
+    let dbMinute = null;
+    let dbEnabled = false;
+    let deviceLastSeenMs = null;
+    let isUserEditing = false;
 
     function showToast(message, type = 'success') {
       const container = document.getElementById('toastContainer');
@@ -119,7 +144,7 @@
       const isSuccess = type === 'success';
       const bg = isSuccess ? 'bg-emerald-950/90 border-emerald-500/50 text-emerald-200' : 'bg-rose-950/90 border-rose-500/50 text-rose-200';
       toast.className = `flex items-center space-x-3 px-4 py-3 rounded-2xl border backdrop-blur-md shadow-xl text-xs font-medium transition-all duration-300 transform -translate-y-4 opacity-0 pointer-events-auto ${bg}`;
-      toast.innerHTML = `<span>${isSuccess ? '✓' : '✕'}</span><span>${message}</span>`;
+      toast.innerHTML = `<span class="font-bold text-sm">${isSuccess ? '✓' : '✕'}</span><span>${message}</span>`;
       container.appendChild(toast);
       requestAnimationFrame(() => toast.classList.remove('-translate-y-4', 'opacity-0'));
       setTimeout(() => {
@@ -133,6 +158,76 @@
     }
     function base64ToBuffer(base64) {
       return Uint8Array.from(atob(base64), c => c.charCodeAt(0)).buffer;
+    }
+
+    function formatRelativeTime(diffSec) {
+      if (diffSec < 5) return "Az önce";
+      if (diffSec < 60) return `${Math.floor(diffSec)} sn önce`;
+      const mins = Math.floor(diffSec / 60);
+      if (mins < 60) return `${mins} dk önce`;
+      const hours = Math.floor(mins / 60);
+      if (hours < 24) return `${hours} sa ${mins % 60} dk önce`;
+      return `${Math.floor(hours / 24)} gün önce`;
+    }
+
+    function updateDeviceHealthUI() {
+      if (!deviceLastSeenMs) return;
+
+      const diffSec = Math.max(0, (Date.now() - deviceLastSeenMs) / 1000);
+      const pill = document.getElementById('deviceStatusPill');
+      const dot = document.getElementById('deviceStatusDot');
+      const text = document.getElementById('deviceStatusText');
+      const lastSeen = document.getElementById('lastSeenText');
+      const offlineBanner = document.getElementById('offlineBanner');
+
+      const d = new Date(deviceLastSeenMs);
+      const timeStr = d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      lastSeen.innerText = `Son: ${timeStr} (${formatRelativeTime(diffSec)})`;
+
+      if (diffSec <= 45) {
+        pill.className = "flex items-center space-x-2 bg-emerald-950/60 px-3 py-1.5 rounded-full border border-emerald-500/40 transition-colors";
+        dot.className = "w-2 h-2 rounded-full bg-emerald-400 animate-pulse";
+        text.className = "text-xs font-semibold text-emerald-400";
+        text.innerText = "İstasyon Çevrimiçi";
+        offlineBanner.classList.add('hidden');
+      } else if (diffSec <= 90) {
+        pill.className = "flex items-center space-x-2 bg-amber-950/60 px-3 py-1.5 rounded-full border border-amber-500/40 transition-colors";
+        dot.className = "w-2 h-2 rounded-full bg-amber-400 animate-ping";
+        text.className = "text-xs font-semibold text-amber-300";
+        text.innerText = "Sinyal Gecikmeli";
+        offlineBanner.classList.add('hidden');
+      } else {
+        pill.className = "flex items-center space-x-2 bg-rose-950/70 px-3 py-1.5 rounded-full border border-rose-500/50 transition-colors";
+        dot.className = "w-2 h-2 rounded-full bg-rose-500";
+        text.className = "text-xs font-semibold text-rose-400";
+        text.innerText = "İstasyon Çevrimdışı";
+        offlineBanner.classList.remove('hidden');
+      }
+    }
+
+    function setEditingMode(editing) {
+      isUserEditing = editing;
+      const indicator = document.getElementById('unsavedIndicator');
+      const saveBtn = document.getElementById('btnSaveSettings');
+      const timeInput = document.getElementById('timePicker');
+
+      if (editing) {
+        indicator.classList.remove('hidden');
+        timeInput.classList.add('border-indigo-500', 'ring-2', 'ring-indigo-500/30');
+        saveBtn.innerText = "Değişiklikleri Kaydet ✓";
+      } else {
+        indicator.classList.add('hidden');
+        timeInput.classList.remove('border-indigo-500', 'ring-2', 'ring-indigo-500/30');
+        saveBtn.innerText = "Alarm Saatini Güncelle";
+      }
+    }
+
+    function discardEdits() {
+      setEditingMode(false);
+      if (dbHour !== null && dbMinute !== null) {
+        document.getElementById('timePicker').value = `${String(dbHour).padStart(2, '0')}:${String(dbMinute).padStart(2, '0')}`;
+        document.getElementById('alarmToggle').checked = dbEnabled;
+      }
     }
 
     async function registerCeydaDevice() {
@@ -206,6 +301,7 @@
           showToast("Hoş geldin Ceyda! Root paneli açıldı.");
           loadState();
           setInterval(loadState, 4000);
+          setInterval(updateDeviceHealthUI, 1000);
         }
       } catch (err) {
         showToast("Yetkisiz Giriş: Bu cihaz Ceyda'nın iPhone'u değil!", "error");
@@ -215,18 +311,24 @@
     async function loadState() {
       const { data } = await supabaseClient.from('alarm_state').select('*').eq('id', 1).single();
       if (data) {
-        const h = String(data.alarm_hour).padStart(2, '0');
-        const m = String(data.alarm_minute).padStart(2, '0');
-        
-        const timeInput = document.getElementById('timePicker');
-        if (!isInitialLoadDone || document.activeElement !== timeInput) {
-          timeInput.value = `${h}:${m}`;
-          isInitialLoadDone = true;
-        }
-        
-        document.getElementById('alarmToggle').checked = data.alarm_enabled;
+        dbHour = data.alarm_hour;
+        dbMinute = data.alarm_minute;
+        dbEnabled = data.alarm_enabled;
 
-        // Komodindeki cihaz şu an aktif çalıyorsa canlı uyarı göster
+        const seenTimestamp = data.device_last_seen || data.updated_at;
+        if (seenTimestamp) {
+          deviceLastSeenMs = new Date(seenTimestamp).getTime();
+          updateDeviceHealthUI();
+        }
+
+        const formattedDbTime = `${String(dbHour).padStart(2, '0')}:${String(dbMinute).padStart(2, '0')}`;
+        document.getElementById('dbCurrentAlarmText').innerText = `Kayıtlı saat: ${formattedDbTime} (${dbEnabled ? 'Açık' : 'Kapalı'})`;
+        
+        if (!isUserEditing) {
+          document.getElementById('timePicker').value = formattedDbTime;
+          document.getElementById('alarmToggle').checked = dbEnabled;
+        }
+
         const liveBanner = document.getElementById('liveRingingStatus');
         if (data.is_ringing || data.vibrate_now) {
           liveBanner.classList.remove('hidden');
@@ -254,28 +356,52 @@
       const timeVal = document.getElementById('timePicker').value;
       if (!timeVal) return showToast("Saat seçiniz.", "error");
 
+      const saveBtn = document.getElementById('btnSaveSettings');
+      saveBtn.disabled = true;
+      saveBtn.innerText = "Kaydediliyor...";
+
       const [h, m] = timeVal.split(':').map(n => parseInt(n, 10));
       const enabled = document.getElementById('alarmToggle').checked;
 
-      await supabaseClient.from('alarm_state').update({
+      const { error } = await supabaseClient.from('alarm_state').update({
         alarm_hour: h,
         alarm_minute: m,
         alarm_enabled: enabled
       }).eq('id', 1);
-      showToast("Alarm güncellendi!");
-      loadState();
+
+      saveBtn.disabled = false;
+      if (!error) {
+        setEditingMode(false);
+        showToast("Alarm güncellendi!");
+        await loadState();
+      } else {
+        saveBtn.innerText = "Değişiklikleri Kaydet ✓";
+        showToast("Hata: " + error.message, "error");
+      }
     }
 
     async function stopAlarmSystem() {
-      await supabaseClient.from('alarm_state').update({ 
+      const { error } = await supabaseClient.from('alarm_state').update({ 
         vibrate_now: false,
         is_ringing: false 
       }).eq('id', 1);
-      showToast("Komodin susturuldu!");
-      loadState();
+      if (!error) {
+        showToast("Komodin susturuldu!");
+        loadState();
+      } else {
+        showToast("Hata: " + error.message, "error");
+      }
     }
 
     window.addEventListener('DOMContentLoaded', async () => {
+      const timeInput = document.getElementById('timePicker');
+      const toggleInput = document.getElementById('alarmToggle');
+
+      ['focus', 'input', 'change'].forEach(evt => {
+        timeInput.addEventListener(evt, () => setEditingMode(true));
+      });
+      toggleInput.addEventListener('change', () => setEditingMode(true));
+
       const { data } = await supabaseClient.from('auth_keys').select('credential_id').eq('user_name', 'ceyda').single();
       if (!data) {
         document.getElementById('btnRegister').classList.remove('hidden');
