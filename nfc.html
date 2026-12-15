@@ -21,18 +21,22 @@
 
   <!-- 2. Token Doğru -> Susturma Ekranı -->
   <div id="authScreen" class="w-full max-w-sm bg-[#161f30] border border-gray-800 rounded-3xl p-8 text-center space-y-6 shadow-2xl">
-    <div class="w-20 h-20 bg-rose-950/40 border border-rose-800/40 rounded-full flex items-center justify-center mx-auto text-3xl">
+    <div id="statusIcon" class="w-20 h-20 bg-rose-950/40 border border-rose-800/40 rounded-full flex items-center justify-center mx-auto text-3xl transition-all">
       📍
     </div>
     <div>
       <h2 class="text-lg font-bold text-white">Salon Doğrulama Noktası</h2>
-      <p class="text-xs text-gray-400 mt-1">Yataktan çıktığınız teyit edildi. Alarmı susturmak için Face ID okutun.</p>
+      <p id="statusDesc" class="text-xs text-gray-400 mt-1">Yataktan çıktığınız teyit edildi. Alarmı susturmak için Face ID okutun.</p>
     </div>
 
-    <button id="btnStop" onclick="verifyAndStop()" class="w-full py-4 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 font-bold rounded-2xl text-white shadow-xl shadow-red-950/60 flex items-center justify-center space-x-2 transition active:scale-95 text-sm">
+    <button id="btnStop" onclick="verifyAndStop(false)" class="w-full py-4 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 font-bold rounded-2xl text-white shadow-xl shadow-red-950/60 flex items-center justify-center space-x-2 transition active:scale-95 text-sm">
       <span>🛡️</span>
-      <span>Face ID ile Alarmı Sustur</span>
+      <span id="btnStopLabel">Face ID ile Alarmı Sustur</span>
     </button>
+
+    <a href="index.html" id="backLink" class="hidden block text-xs text-gray-400 hover:text-white underline pt-1">
+      Kontrol Paneline Dön
+    </a>
   </div>
 
   <script>
@@ -40,6 +44,8 @@
     const SUPABASE_URL = "https://yygdawhsdhffrzssxogn.supabase.co";
     const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl5Z2Rhd2hzZGhmZnJ6c3N4b2duIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM1NDc3NjgsImV4cCI6MjEwOTEyMzc2OH0.cBWYfR_6BzxoI5Vo8kH45vpo-YPu3yRxRIlwv_wsvgA";
     const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    let isVerifying = false;
 
     function showToast(message, type = 'success') {
       const container = document.getElementById('toastContainer');
@@ -70,18 +76,30 @@
       return true;
     }
 
-    async function verifyAndStop() {
-      if (!validateToken()) return;
+    async function verifyAndStop(isAutoTrigger = false) {
+      if (!validateToken() || isVerifying) return;
+      isVerifying = true;
 
-      // Supabase'den Enes'in kayıtlı açık anahtarını çek
-      const { data, error } = await supabaseClient.from('auth_keys').select('credential_id').eq('user_name', 'enes').single();
-
-      if (error || !data) {
-        showToast("Sistemde kayıtlı Enes cihazı bulunamadı. Lütfen ana sayfadan eşleyin.", "error");
-        return;
-      }
+      const btn = document.getElementById('btnStop');
+      const btnLabel = document.getElementById('btnStopLabel');
+      btn.disabled = true;
+      btnLabel.innerText = "Doğrulanıyor...";
 
       try {
+        // 1. Hem Enes'in anahtarını hem mevcut alarm durumunu paralel çek (hız kazandırır)
+        const [authRes, stateRes] = await Promise.all([
+          supabaseClient.from('auth_keys').select('credential_id').eq('user_name', 'enes').single(),
+          supabaseClient.from('alarm_state').select('alarm_enabled, is_ringing, vibrate_now').eq('id', 1).single()
+        ]);
+
+        if (authRes.error || !authRes.data) {
+          showToast("Sistemde kayıtlı Enes cihazı bulunamadı. Lütfen ana sayfadan eşleyin.", "error");
+          btn.disabled = false;
+          btnLabel.innerText = "Face ID ile Alarmı Sustur";
+          isVerifying = false;
+          return;
+        }
+
         const challenge = new Uint8Array(32);
         window.crypto.getRandomValues(challenge);
 
@@ -90,7 +108,7 @@
           publicKey: {
             challenge,
             allowCredentials: [{
-              id: base64ToBuffer(data.credential_id),
+              id: base64ToBuffer(authRes.data.credential_id),
               type: 'public-key'
             }],
             userVerification: "required",
@@ -99,30 +117,55 @@
         });
 
         if (assertion) {
-          const { error: updateError } = await supabaseClient.from('alarm_state').update({
-            alarm_enabled: false,
-            is_ringing: false
-          }).eq('id', 1);
+          // Eğer Ceyda dürtme (vibrate_now) gönderdiyse sabah kurulu alarmı bozma,
+          // sadece çalmayı ve dürtmeyi kapat. Normal alarm çalıyorsa alarmı da kapat.
+          const currentState = stateRes.data || {};
+          const wasNudgeOnly = currentState.vibrate_now === true;
+
+          const updatePayload = {
+            is_ringing: false,
+            vibrate_now: false,
+            alarm_enabled: wasNudgeOnly ? currentState.alarm_enabled : false
+          };
+
+          const { error: updateError } = await supabaseClient
+            .from('alarm_state')
+            .update(updatePayload)
+            .eq('id', 1);
 
           if (!updateError) {
-            showToast("Face ID Doğrulandı! Alarm Susturuldu.");
-            const btn = document.getElementById('btnStop');
-            btn.disabled = true;
-            btn.innerText = "✓ Alarm Başarıyla Kapatıldı";
+            showToast("Face ID Doğrulandı! Komodin susturuldu.");
+            document.getElementById('statusIcon').innerText = "✅";
+            document.getElementById('statusIcon').className = "w-20 h-20 bg-emerald-950/50 border border-emerald-500/50 rounded-full flex items-center justify-center mx-auto text-3xl";
+            document.getElementById('statusDesc').innerText = wasNudgeOnly
+              ? "Dürtme susturuldu. Kurulu sabah alarmın korundu."
+              : "Sabah alarmı ve çıkışlar başarıyla kapatıldı.";
+            btnLabel.innerText = "✓ Komodin Başarıyla Susturuldu";
             btn.className = "w-full py-4 bg-emerald-600/80 font-bold rounded-2xl text-white text-sm cursor-default";
+            document.getElementById('backLink').classList.remove('hidden');
           } else {
-            showToast("Hata: " + updateError.message, "error");
+            showToast("Veritabanı hatası: " + updateError.message, "error");
+            btn.disabled = false;
+            btnLabel.innerText = "Tekrar Dene (Face ID)";
           }
         }
       } catch (err) {
-        showToast("Doğrulama Başarısız: Bu Enes'in kayıtlı telefonu değil!", "error");
+        // iOS Safari otomatik açılışta kullanıcı dokunuşu olmadığı için engellerse hata tostu basma, butonu hazır tut
+        if (isAutoTrigger && err.name === 'NotAllowedError') {
+          document.getElementById('statusDesc').innerText = "Devam etmek için aşağıdaki butona dokunup Face ID okutun.";
+        } else {
+          showToast("Doğrulama Başarısız: " + (err.name === 'NotAllowedError' ? "İptal edildi veya yetkisiz cihaz." : err.message), "error");
+        }
+        btn.disabled = false;
+        btnLabel.innerText = "Face ID ile Alarmı Sustur";
+      } finally {
+        isVerifying = false;
       }
     }
 
     window.addEventListener('DOMContentLoaded', () => {
       if (validateToken()) {
-        // NFC okutulur okutulmaz Face ID penceresini açar
-        setTimeout(verifyAndStop, 400);
+        setTimeout(() => verifyAndStop(true), 300);
       }
     });
   </script>
